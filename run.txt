@@ -1,0 +1,9 @@
+ cd e-commerce-omp
+npm run start:dev
+
+http://localhost:3000/api
+
+
+run prisma studio - vs code root 
+  ->  npx prisma studio
+http://localhost:51212/

@@ -1,0 +1,90 @@
+// -----> service ------
+Beginner NestJS Rule 🚀
+1. Use async/await
+
+Use for almost ALL database routes ✅
+async getAll() {}
+async findOne() {}
+async create() {}
+async update() {}
+async remove() {}
+
+Because Prisma database calls are async.
+
+
+2. Use if() -- 
+
+Use when checking data ✅
+
+Example:
+
+user exists?
+product found?
+email already used?
+
+if (!user) {
+  throw new NotFoundException();
+}
+
+Mostly used in:
+----> findOne
+----> update
+----> delete/remove
+
+3. Use try/catch
+
+Use only when:
+
+custom error message
+external API
+advanced error handling
+
+try {
+  ...
+} catch (error) {
+  throw new InternalServerErrorException();
+}
+
+As beginner → don't overuse it.
+
+Simple beginner rule
+| Situation                    | Use           |
+| ---------------------------- | ------------- |
+| Database call                | `async/await` |
+| Check missing data           | `if`          |
+| Handle server/database crash | `try/catch`   |
+
+
+Beginner Rule
+| Work                            | Use           |
+| ------------------------------- | ------------- |
+| Create / Find / Update / Delete | `async/await` |
+| Check missing data              | `if`          |
+| Custom server error handling    | `try/catch`   |
+
+
+Best beginner coding style
+async findOne(id: number) {
+  const user = await this.prisma.user.findUnique({
+    where: { id },
+  });
+
+  if (!user) {
+    throw new NotFoundException();
+  }
+
+  return user;
+}
+
+  async findOne(id: number) {
+    try {
+
+      return this.prisma.product.findUnique({ where: { id } });
+    }
+    catch (error) {
+      throw new NotFoundException(`product with ID ${id} not found`);
+    }
+  }
+
+
+ParseIntPipe of convering string to number 

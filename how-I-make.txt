@@ -1,0 +1,268 @@
+E-commerce order management project making 
+
+1. setup basic install nest.js 
+2. swagger ui 
+3. docker
+4. prisma 
+5. prisma X docker 
+6. make user -- > private --> src/users --- 
+7. Prisma Studio is running at: http://localhost:51212
+8. make admin and users 
+9. Prisma relationships 
+10. product API make 
+
+
+Generate a Module: nest g module users 
+Generate a Controller: nest g controller users 
+Generate a Service: nest g service users
+
+
+model User {
+  id    Int    @id @default(autoincrement())
+  email String @unique
+  name  String?
+}
+
+
+---------------------------------------------------
+
+Quick beginner understanding -- {
+ schema.prisma → tells Prisma structure
+ .env → tells Prisma which database to connect
+ PrismaService → connects NestJS to Prisma
+ prisma generate → creates Prisma client
+ db push → creates tables in DB
+}
+
+Here’s a clean setup for using Prisma ORM with NestJS and connecting it to a Dockerized database.
+
+
+
+---
+
+# 3. Setup Docker for PostgreSQL
+
+Create `docker-compose.yml` in project root:
+
+```yaml
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16
+    container_name: nest-postgres
+    restart: always
+    ports:
+      - '5432:5432'
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: nestdb
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+volumes:
+  postgres_data:
+```
+
+Start Docker container:
+
+```bash
+docker compose up -d
+```
+
+Check running containers:
+
+```bash
+docker ps
+```
+
+---
+
+# 4. Configure Prisma Database Connection
+
+Open `.env`:
+
+```env
+DATABASE_URL="postgresql://postgres:postgres@localhost:5432/nestdb?schema=public"
+```
+
+---
+
+# 5. Configure Prisma Schema
+
+Open `prisma/schema.prisma`:
+
+```prisma
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+```
+
+Add a sample model:
+
+```prisma
+model User {
+  id    Int    @id @default(autoincrement())
+  email String @unique
+  name  String?
+}
+```
+
+---
+
+# 6. Run Prisma Migration
+
+Generate migration:
+
+```bash
+npx prisma migrate dev --name init
+```
+
+Generate Prisma client:
+
+```bash
+npx prisma generate
+```
+
+
+---
+
+# 10. Run NestJS App
+
+```bash
+npm run start:dev
+```
+
+---
+
+# 11. Prisma Studio (Optional)
+
+Open database GUI:
+
+```bash
+npx prisma studio
+```
+
+---
+
+# 12. Dockerize NestJS App (Optional)
+
+Create `Dockerfile`:
+
+```dockerfile
+FROM node:20
+
+WORKDIR /app
+
+COPY package*.json ./
+
+RUN npm install
+
+COPY . .
+
+RUN npx prisma generate
+
+RUN npm run build
+
+EXPOSE 3000
+
+CMD ["node", "dist/main"]
+```
+
+---
+
+# 13. Full Docker Compose (NestJS + PostgreSQL)
+
+Update `docker-compose.yml`:
+
+```yaml
+version: '3.8'
+
+services:
+  app:
+    build: .
+    container_name: nest-app
+    restart: always
+    ports:
+      - '3000:3000'
+    depends_on:
+      - postgres
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/nestdb?schema=public
+
+  postgres:
+    image: postgres:16
+    container_name: nest-postgres
+    restart: always
+    ports:
+      - '5432:5432'
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: nestdb
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+volumes:
+  postgres_data:
+```
+
+Important difference:
+
+Inside Docker:
+
+```env
+@postgres:5432
+```
+
+NOT:
+
+```env
+@localhost:5432
+```
+
+because containers communicate using service names.
+
+---
+
+
+---
+
+# Useful Prisma Commands
+
+```bash
+npx prisma migrate dev
+npx prisma generate
+npx prisma studio
+npx prisma db push
+npx prisma migrate reset
+```
+
+---
+
+
+#
+
+
+---
+
+### Prisma Client not generated
+
+Run:
+
+```bash
+npx prisma generate 
+```
+
+
+
+
+
+
+prisma Update
+npx prisma migrate dev

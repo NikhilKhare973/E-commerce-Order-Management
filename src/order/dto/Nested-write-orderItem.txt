@@ -1,0 +1,222 @@
+----> Nested Writes <-----
+What are Nested Writes? --
+
+creating a parent item (like an Order) and its child items (like Order Items/Products) in the exact same step,
+makes perfect sense and is a best practice in modern backend development, using Object-Relational Mappers (ORMs) like Prisma.
+
+The Key Benefit: If creating the child items fails, the entire operation (including the parent) is automatically rolled back, ensuring your database doesn't have "orphan" records.
+
+
+Conceptual Example: 
+Creating an OrderImagine you are building an e-commerce app. You want to create a new ->Order<- for a user and simultaneously add three >Items< to that order.
+
+1. The Conventional Way (Two steps)
+    1. INSERT Order --> Get back order_id (e.g., 101).
+    2. INSERT Item 1 with order_id 101.INSERT Item 2 with order_id 101.
+       Risk: If Step 2 fails, you have an order with no items
+
+Atomicity & Safety: Nested writes typically use database transactions. If one part fails, everything rolls back.
+
+Example -- 
+    Imagine ordering at a fast-food drive-thru.
+       1.  Without nested writes: You drive up, say "I want to start an order," 
+        the cashier gives you an Order ID number. Then you say, "For Order #12,
+         I want a burger." Then you say, "For Order #12, I want fries."
+
+       2. With nested writes: You drive up and say, 
+          "I want an order containing a burger and fries." 
+          The cashier handles everything at once.
+
+In Prisma, a nested write lets you create the Order (the parent) and 
+all of its OrderItems (the children) in one single database trip. 
+Prisma automatically grabs the new Order's ID and attaches it to the OrderItems for you.
+
+// 3: Check if there is enough stock
+        if (product.stock_quantity < item.stock_quantity) {
+          throw new BadRequestException(
+            `Not enough stock for Product ID ${item.productId}. Available: ${product.stock_quantity}`
+          );
+        }
+
+
+{
+  "userId": 1,
+  "status": "PENDING",
+  "items": [
+    {
+      "productId": 1,
+      "stock_quantity": 2,
+      "status": "COMPLETED"
+    },
+    {
+      "productId": 2,
+      "stock_quantity": 1,
+      "status": "CANCELLED"
+    }
+  ]
+}
+
+
+import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { PrismaService } from './prisma.service'; // Adjust path to your Prisma service
+import { CreateOrderDto } from './dto/create-order.dto'; // Adjust path
+
+@Injectable()
+export class OrderService {
+  constructor(private prisma: PrismaService) {}
+
+  async createOrder(createOrderDto: CreateOrderDto) {
+    // We use a transaction so everything succeeds or fails together
+    return this.prisma.$transaction(async (prisma) => {
+      let totalAmount = 0;
+      
+      // We will build this array to pass into the Prisma nested write later
+      const orderItemsToCreate = [];
+
+      // 1 & 2: Loop through the items array
+      for (const item of createOrderDto.items) {
+        
+        // Find the product in the database
+        const product = await prisma.product.findUnique({
+          where: { id: item.productId },
+        });
+
+        if (!product) {
+          throw new NotFoundException(`Product with ID ${item.productId} not found`);
+        }
+
+        // 3: Check if there is enough stock
+        if (product.stock_quantity < item.stock_quantity) {
+          throw new BadRequestException(
+            `Not enough stock for Product ID ${item.productId}. Available: ${product.stock_quantity}`
+          );
+        }
+
+        // 4: Calculate the total amount for this specific item and add it to the grand total
+        // Note: Assuming your Product model has a 'price' field
+        const itemTotal = product.price * item.stock_quantity;
+        totalAmount += itemTotal;
+
+        // Prepare the item object for the nested write
+        orderItemsToCreate.push({
+          productId: item.productId,
+          stock_quantity: item.stock_quantity,
+          price_at_purchase: product.price, // Lock in the price at the time of order
+          status: item.status || 'PENDING',
+        });
+        
+        // Optional but recommended: Deduct the stock from the product immediately
+        await prisma.product.update({
+          where: { id: item.productId },
+          data: { stock_quantity: { decrement: item.stock_quantity } },
+        });
+      }
+
+      // 5: Run your prisma.order.create() block with the nested write
+      const newOrder = await prisma.order.create({
+        data: {
+          userId: createOrderDto.userId,
+          total_amount: totalAmount,
+          status: createOrderDto.status || 'PENDING',
+          // Prisma nested write: creates the items in the OrderItem table automatically
+          items: {
+            create: orderItemsToCreate, 
+          },
+        },
+        // Include the items in the response so you can see them
+        include: {
+          items: true, 
+        },
+      });
+
+      return newOrder;
+    });
+  }
+}
+
+Key Takeaways from this approach:
+for...of vs .map(): When making database calls (await) inside a loop, always use for...of or Promise.all. Using await inside a standard .map() does not pause the function, which causes unpredictable behavior.
+
+Price Locking: Notice how price_at_purchase gets populated directly from product.price. This ensures that if the shop owner changes the product's price tomorrow, this specific order's receipt won't change.
+
+Atomic Updates: The decrement feature natively decreases the database count, avoiding race conditions if two users buy the last item at the exact same millisecond.
+
+import { Injectable, BadRequestException, NotFoundException } from '@nestjs/common';
+import { PrismaService } from './prisma.service';
+
+@Injectable()
+export class OrderService {
+  constructor(private prisma: PrismaService) {}
+
+  async createOrder(createOrderDto: CreateOrderDto) {
+    // ---------------------------------------------------------
+    // STEP 1: PREPARE OUR VARIABLES
+    // ---------------------------------------------------------
+    let finalTotal = 0;           // This will hold the final bill amount
+    const itemsForDatabase = [];  // We will put the final items in this box
+
+    // ---------------------------------------------------------
+    // STEP 2: LOOP THROUGH THE CART
+    // ---------------------------------------------------------
+    for (const cartItem of createOrderDto.items) {
+      
+      // 1. Find the real product in our database
+      const dbProduct = await this.prisma.product.findUnique({
+        where: { id: cartItem.productId },
+      });
+
+      // 2. If product doesn't exist, stop and show error
+      if (!dbProduct) {
+        throw new NotFoundException(`Product ID ${cartItem.productId} not found.`);
+      }
+
+      // 3. Check if we have enough pieces in our shop
+      if (dbProduct.stock_quantity < cartItem.stock_quantity) {
+        throw new BadRequestException(`Not enough stock for ${dbProduct.name}.`);
+      }
+
+      // 4. Do the math (Price x Quantity) and add to final bill
+      const costForThisItem = dbProduct.price * cartItem.stock_quantity;
+      finalTotal = finalTotal + costForThisItem;
+
+      // 5. Pack this item nicely so Prisma can save it later
+      itemsForDatabase.push({
+        productId: cartItem.productId,
+        stock_quantity: cartItem.stock_quantity,
+        price_at_purchase: dbProduct.price, // Save the current price
+      });
+
+      // 6. Reduce the stock in the database
+      await this.prisma.product.update({
+        where: { id: cartItem.productId },
+        data: { 
+          stock_quantity: dbProduct.stock_quantity - cartItem.stock_quantity 
+        },
+      });
+    }
+
+    // ---------------------------------------------------------
+    // STEP 3: CREATE THE ORDER
+    // ---------------------------------------------------------
+    const newOrder = await this.prisma.order.create({
+      data: {
+        userId: createOrderDto.userId,
+        total_amount: finalTotal,
+        status: 'PENDING',
+        
+        // This automatically saves the items to the OrderItem table
+        items: {
+          create: itemsForDatabase, 
+        },
+      },
+    });
+
+    // ---------------------------------------------------------
+    // STEP 4: RETURN THE RESULT TO THE USER
+    // ---------------------------------------------------------
+    return newOrder;
+  }
+}
+
+
+Why this is easier to read:Clear naming: We changed the names to things like dbProduct and cartItem so you know exactly what is coming from the database versus what the user sent.Top-to-bottom flow: It reads logically. Set up empty boxes $\rightarrow$ Loop through the cart $\rightarrow$ Do math $\rightarrow$ Create the order.Simple Math: finalTotal = finalTotal + costForThisItem is much easier to understand at a glance.Note for later: Once you fully understand how this simple version works, you should eventually put this.prisma.$transaction back in. It is a safety feature that prevents the database from accidentally taking your stock if the internet crashes right before step 3!
